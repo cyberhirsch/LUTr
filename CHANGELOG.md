@@ -7,6 +7,14 @@ All notable changes to LUTr are documented here. Format loosely follows
 
 ### Added
 
+- **Unreal Engine export.** The viewer ("Download for Unreal (.png)") and the
+  converter ("Unreal strip (.png)") write the 256×16 strip that Unreal's Post
+  Process Volume takes under Color Grading → Misc → Color Grading LUT.
+  `composeUnrealStrip` in `site/lut-io.js` composes sRGB display → declared LUT
+  input → LUT → declared LUT output → sRGB display on a 16³ grid, because Unreal
+  applies the LUT after its tonemapper. An identity CUBE reproduces Unreal's
+  neutral strip exactly. Import with Texture Group set to ColorLookupTable.
+
 - **Preview-atlas tier for card thumbnails.** `scripts/build-preview-assets.mjs`
   is a new, dependency-free Node script that bakes a fixed 33³ 8-bit PNG "hald"
   atlas per canonical LUT (`site/assets/atlas/<id>.png`). Card thumbnails and

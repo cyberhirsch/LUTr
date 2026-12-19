@@ -190,3 +190,48 @@ export function downloadText(filename, text) {
   anchor.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+// Unreal Engine's Color Grading LUT is a 256x16 strip: sixteen 16x16 tiles,
+// red rising left to right inside each tile, green rising top to bottom, blue
+// rising tile by tile. Unreal applies it after the tonemapper to sRGB display
+// values, so the strip always maps sRGB display in to sRGB display out.
+export const UNREAL_STRIP_SIZE = 16;
+
+export function composeUnrealStrip({ lut, lutInput, lutOutput, size = UNREAL_STRIP_SIZE }) {
+  if (!lutInput || !lutOutput) throw new Error("The LUT's input and output color spaces must be defined");
+  const width = size * size;
+  const pixels = new Uint8ClampedArray(width * size * 4);
+  for (let g = 0; g < size; g += 1) {
+    for (let b = 0; b < size; b += 1) {
+      for (let r = 0; r < size; r += 1) {
+        const input = [r, g, b].map((value) => value / (size - 1));
+        const lutDomain = convertColor(input, "srgb", lutInput).map((value) => clamp(value));
+        const output = convertColor(sampleLut(lut, lutDomain), lutOutput, "srgb");
+        const offset = (g * width + b * size + r) * 4;
+        for (let channel = 0; channel < 3; channel += 1) {
+          const value = Number.isFinite(output[channel]) ? clamp(output[channel]) : 0;
+          pixels[offset + channel] = Math.round(value * 255);
+        }
+        pixels[offset + 3] = 255;
+      }
+    }
+  }
+  return { width, height: size, pixels };
+}
+
+export async function downloadStripPng(filename, strip) {
+  const canvas = document.createElement("canvas");
+  canvas.width = strip.width;
+  canvas.height = strip.height;
+  canvas.getContext("2d").putImageData(new ImageData(strip.pixels, strip.width, strip.height), 0, 0);
+  const blob = await new Promise((resolve, reject) =>
+    canvas.toBlob((result) => (result ? resolve(result) : reject(new Error("PNG encoding failed"))), "image/png"));
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

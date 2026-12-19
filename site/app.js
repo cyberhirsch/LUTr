@@ -1,6 +1,6 @@
 import { LutRenderer } from "./lut-renderer.js";
 import { colorSpace, colorSpaceLabel, colorSpaceOptions } from "./color-spaces.js";
-import { composeCube, downloadText, fetchCubeText, parseCube } from "./lut-io.js";
+import { composeCube, composeUnrealStrip, downloadStripPng, downloadText, fetchCubeText, parseCube } from "./lut-io.js";
 import { decodeImageFile } from "./image-loader.js";
 import {
   beaconDownload, communityStatusUrl, getDownloadCount, getRatings,
@@ -51,13 +51,13 @@ const els = Object.fromEntries([
   "viewerTitle","viewerBadges","viewerNotice","viewerMetadata","viewerSource","compareFromViewer",
   "compareTray","compareCount","compareNames","clearCompare","openCompare","compareDialog",
   "compareClose","compareGrid","uploadImageButton","imageUpload","imageColorSpace","imageColorSpaceHint","viewerCanvas","viewerOriginalCanvas",
-  "viewerLutInputSpace","viewerLutOutputSpace","viewerDownloadInput","viewerDownloadOutput","downloadConvertedLut",
+  "viewerLutInputSpace","viewerLutOutputSpace","viewerDownloadInput","viewerDownloadOutput","downloadConvertedLut","downloadUnrealLut",
   "viewerCommunityStats","viewerRating","viewerRatingButtons","viewerRatingStatus",
   "reportFromViewer","reportForm","reportCategory","reportDetail","reportSubmit","reportCancel","reportStatus",
   "fullPreviewDialog","fullPreviewClose","fullPreviewFallback","fullPreviewCanvas","fullPreviewCollection",
   "fullPreviewTitle","fullPreviewReference","fullPreviewStatus",
   "converterFile","converterLutInput","converterLutOutput",
-  "converterNewInput","converterNewOutput","converterSize","converterStatus","converterDownload",
+  "converterNewInput","converterNewOutput","converterSize","converterStatus","converterDownload","converterUnreal",
   "submissionForm","submissionFile","submissionPreflight","submissionTitleField","submissionAuthor",
   "submissionLicense","submissionLicenseBasis","submissionTransformClass","submissionConfidence",
   "submissionInputColorSpace","submissionOutputColorSpace","submissionAuthorUrl","submissionLicenseUrl",
@@ -459,6 +459,11 @@ function updateViewerDownloadState() {
     els.viewerDownloadInput.value &&
     els.viewerDownloadOutput.value
   );
+  els.downloadUnrealLut.disabled = !(
+    state.activeLut?.clientLut &&
+    els.viewerLutInputSpace.value &&
+    els.viewerLutOutputSpace.value
+  );
 }
 
 async function renderViewerLut(lut, image) {
@@ -703,6 +708,54 @@ async function downloadCatalogLut() {
   }
 }
 
+function unrealFilename(base) {
+  return `${base.replace(/--[a-f0-9]{9}$/, "").replace(/[^\w.-]+/g, "-").replace(/-+/g, "-")}--unreal-16.png`;
+}
+
+async function downloadCatalogUnrealLut() {
+  const lut = state.activeLut;
+  if (!lut || els.downloadUnrealLut.disabled) return;
+  els.downloadUnrealLut.disabled = true;
+  els.downloadUnrealLut.textContent = "Building Unreal strip…";
+  try {
+    const data = parseCube(await fetchCubeText(`./${lut.clientLut}`), lut.title);
+    const strip = composeUnrealStrip({
+      lut: data,
+      lutInput: els.viewerLutInputSpace.value,
+      lutOutput: els.viewerLutOutputSpace.value,
+    });
+    await downloadStripPng(unrealFilename(lut.title || lut.id), strip);
+    beaconDownload(lut.id).then(() => {
+      state.communityMetrics.delete(lut.id);
+      loadCommunityMetrics(lut);
+    }).catch(() => {});
+  } catch (error) {
+    els.viewerNotice.textContent = `Unreal LUT download failed: ${error.message}`;
+  } finally {
+    els.downloadUnrealLut.textContent = "Download for Unreal (.png)";
+    updateViewerDownloadState();
+  }
+}
+
+async function downloadUploadedUnrealStrip() {
+  if (!state.uploadedLut || els.converterUnreal.disabled) return;
+  els.converterUnreal.disabled = true;
+  let message;
+  try {
+    const strip = composeUnrealStrip({
+      lut: state.uploadedLut,
+      lutInput: els.converterLutInput.value,
+      lutOutput: els.converterLutOutput.value,
+    });
+    await downloadStripPng(unrealFilename(state.uploadedLut.title), strip);
+    message = `Converted ${state.uploadedLut.title} to a 256×16 Unreal strip.`;
+  } catch (error) {
+    message = `Unreal conversion failed: ${error.message}`;
+  }
+  updateConverterState();
+  els.converterStatus.textContent = message;
+}
+
 const SUBMISSION_STORAGE_KEY = "lutr-community-submissions";
 const MAX_SUBMISSION_BYTES = 16 * 1024 * 1024;
 
@@ -894,6 +947,8 @@ function updateConverterState() {
     els.converterNewOutput.value,
   ].every((id) => Boolean(colorSpace(id)));
   els.converterDownload.disabled = !ready;
+  els.converterUnreal.disabled = !(state.uploadedLut &&
+    colorSpace(els.converterLutInput.value) && colorSpace(els.converterLutOutput.value));
   if (state.uploadedLut) {
     const lut = state.uploadedLut;
     const dimensions = lut.kind === "1D" ? `${lut.size}-sample 1D` : `${lut.size}³`;
@@ -905,6 +960,7 @@ function updateConverterState() {
 async function loadConverterFile(file) {
   state.uploadedLut = null;
   els.converterDownload.disabled = true;
+  els.converterUnreal.disabled = true;
   if (!file) {
     els.converterStatus.textContent = "Choose a 1D or 3D CUBE file to begin.";
     return;
@@ -1008,6 +1064,7 @@ function bindEvents() {
   els.viewerDownloadInput.addEventListener("change", updateViewerDownloadState);
   els.viewerDownloadOutput.addEventListener("change", updateViewerDownloadState);
   els.downloadConvertedLut.addEventListener("click", downloadCatalogLut);
+  els.downloadUnrealLut.addEventListener("click", downloadCatalogUnrealLut);
   els.compareFromViewer.addEventListener("click", () => state.activeLut && toggleCompare(state.activeLut.id));
   els.viewerRatingButtons.querySelectorAll("[data-rating]").forEach((button) => {
     button.addEventListener("click", () => submitViewerRating(Number(button.dataset.rating)));
@@ -1027,6 +1084,7 @@ function bindEvents() {
     select.addEventListener("change", updateConverterState);
   }
   els.converterDownload.addEventListener("click", downloadUploadedConversion);
+  els.converterUnreal.addEventListener("click", downloadUploadedUnrealStrip);
   els.submissionFile.addEventListener("change", () => loadSubmissionFile(els.submissionFile.files?.[0]));
   els.submissionForm.addEventListener("input", checkSubmissionReady);
   els.submissionForm.addEventListener("change", checkSubmissionReady);

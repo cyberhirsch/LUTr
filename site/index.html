@@ -162,6 +162,8 @@
           </div>
           <p class="converter-status" id="converterStatus">Choose a 1D or 3D CUBE file to begin.</p>
           <button class="primary-button" id="converterDownload" disabled>Convert and download</button>
+          <button class="quiet-button" id="converterUnreal" disabled title="256×16 strip for Unreal Engine's Color Grading LUT (sRGB display in and out)">Unreal strip (.png)</button>
+          <p class="converter-status">Unreal: import the PNG and set Texture Group to ColorLookupTable, then assign it under Post Process Volume → Color Grading → Misc → Color Grading LUT.</p>
         </div>
       </section>
 
@@ -304,6 +306,7 @@
             <select id="viewerDownloadOutput"></select>
           </label>
           <button class="quiet-button" id="downloadConvertedLut" disabled>Download converted .cube</button>
+          <button class="quiet-button" id="downloadUnrealLut" disabled title="256×16 strip for Unreal Engine's Color Grading LUT (sRGB display in and out)">Download for Unreal (.png)</button>
         </div>
         <div class="viewer-actions">
           <button class="primary-button" id="compareFromViewer">Add to compare</button>
